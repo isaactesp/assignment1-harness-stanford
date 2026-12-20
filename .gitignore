@@ -8,3 +8,6 @@ data/raw/
 runs/
 *.pyc
 .DS_Store
+
+# Step-by-step notes and their PDF (kept local)
+steps/
