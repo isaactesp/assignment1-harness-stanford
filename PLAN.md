@@ -4,7 +4,7 @@ The assignment (see `cs329z_assignment1_harness.pdf`) split into five parts.
 
 | Part | Problems | Points | Status |
 |------|----------|--------|--------|
-| 1. Part 1 pipelines | P1 priority, P2 daily_digest, P3 bm25, P4 email_qa | 23 | in progress |
+| 1. Part 1 pipelines | P1 priority, P2 daily_digest, P3 bm25, P4 email_qa | 23 | done (live tests pending key) |
 | 2. Agent core | P5 tool_registry, P6 tool_protocol, P7 agent_loop | 15 | todo |
 | 3. Toolset | P8 cardinal, P9 search_docs, P10 terminal | 13 | todo |
 | 4. Long sessions and safety | P11 compaction, P12 memory, P13 interactive, P14 guardrails | 26 | todo |
