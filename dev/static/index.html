@@ -46,6 +46,7 @@
   td, th { text-align: left; padding: 6px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { color: var(--muted); font-weight: 600; font-size: 12px; }
   .id { font-family: var(--mono); font-size: 12px; white-space: nowrap; }
+  a.id { color: var(--accent); cursor: pointer; text-decoration: none; } a.id:hover { text-decoration: underline; }
   .muted { color: var(--muted); }
   /* trace */
   #trace-panel { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
@@ -110,15 +111,20 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let EX = {priority: [], digest: [], qa: []};
 let tab = "priority", polling = null;
+const idLink = id => `<a class="id" title="Classify this email" onclick="usePriority('${id}')">${id}</a>`;
+function usePriority(id) {
+  document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("active", x.dataset.tab === "priority"));
+  tab = "priority"; renderForm(); $("#email_id").value = id;
+}
 
 const FORMS = {
   priority: () => `
     <h2>Email priority (Problem 1)</h2>
     <p class="explain">One model call. The system prompt is the rubric, the user message is the email. Code then parses the label from free text.</p>
     <label>Example from the gold set</label>
-    <select id="ex">${EX.priority.map(e => `<option value="${e.id}">[gold: ${e.gold}] ${esc(e.subject || "(no subject)").slice(0, 70)}</option>`).join("")}</select>
+    <select id="ex">${EX.priority.map(e => `<option value="${e.id}">${e.id} · [gold: ${e.gold}] ${esc(e.subject || "(no subject)").slice(0, 70)}</option>`).join("")}</select>
     <label>Email id</label><input id="email_id" value="${EX.priority[0]?.id || "em-12167"}">
-    <div class="hint">Any id from the archive works (em-00001 ... em-26278).</div>
+    <div class="hint">Any id from the archive works (em-00001 ... em-26278). Find more in the BM25 tab: click an id there to bring it here.</div>
     <button class="run" onclick="run('priority', {email_id: $('#email_id').value})">Classify</button>`,
   digest: () => `
     <h2>Daily digest (Problem 2)</h2>
@@ -233,7 +239,7 @@ function addEvent(e) {
     return;
   }
   if (e.kind === "search") {
-    const rows = e.results.map(r => `<tr><td class="id">${r.id}</td><td>${r.score}</td><td>${esc(r.subject || "(no subject)")}<div class="muted">${esc(r.snippet.slice(0, 120))}</div></td></tr>`).join("");
+    const rows = e.results.map(r => `<tr><td>${idLink(r.id)}</td><td>${r.score}</td><td>${esc(r.subject || "(no subject)")}<div class="muted">${esc(r.snippet.slice(0, 120))}</div></td></tr>`).join("");
     return card("search", e.t, `search("${esc(e.query)}", k=${e.k})`, `${e.results.length} emails: ${e.results.map(r => r.id).join(", ")}`,
       `<table><tr><th>id</th><th>score</th><th>subject</th></tr>${rows}</table>`);
   }
@@ -261,24 +267,24 @@ function finish(rec) {
     html = `<div class="big"><span class="badge ${cls}" style="font-size:15px">${c}</span>
       ${r.gold ? (r.gold === c ? `<span class="badge ok">matches gold</span>` : `<span class="badge bad">gold: ${r.gold}</span>`) : ""}</div>
       <p>${esc(r.result.reason)}</p>
-      <details><summary class="muted">The email</summary><pre style="margin-top:8px">From: ${esc(r.email.from)}\nTo: ${esc(r.email.to.join(", "))}\nDate: ${esc(r.email.date)}\nSubject: ${esc(r.email.subject)}\n\n${esc(r.email.body.slice(0, 3000))}</pre></details>`;
+      <details><summary class="muted">The email (${r.email.id})</summary><pre style="margin-top:8px">From: ${esc(r.email.from)}\nTo: ${esc(r.email.to.join(", "))}\nDate: ${esc(r.email.date)}\nSubject: ${esc(r.email.subject)}\n\n${esc(r.email.body.slice(0, 3000))}</pre></details>`;
   }
   if (p === "digest") {
     html = `<div style="margin-bottom:8px"><span class="badge ${r.words <= 300 ? "ok" : "bad"}">${r.words} words (limit 300)</span></div>
       <div class="digest">${esc(r.digest)}</div>
       <details style="margin-top:10px"><summary class="muted">The ${r.emails.length} input emails</summary>
-      <table>${r.emails.map(e => `<tr><td class="id">${e.id}</td><td>${esc(e.subject || "(no subject)")}</td></tr>`).join("")}</table></details>`;
+      <table>${r.emails.map(e => `<tr><td>${idLink(e.id)}</td><td>${esc(e.subject || "(no subject)")}</td></tr>`).join("")}</table></details>`;
   }
   if (p === "bm25") {
     html = `<div class="muted" style="margin-bottom:8px">${r.hits.length} results in ${r.ms} ms</div>
-      <table><tr><th>id</th><th>score</th><th>email</th></tr>${r.hits.map(h => `<tr><td class="id">${h.id}</td><td>${h.score}</td>
+      <table><tr><th>id</th><th>score</th><th>email</th></tr>${r.hits.map(h => `<tr><td>${idLink(h.id)}</td><td>${h.score}</td>
       <td><b>${esc(h.subject || "(no subject)")}</b> <span class="muted">${esc(h.from)} · ${h.date.slice(0, 10)}</span><div class="muted">${esc(h.snippet)}</div></td></tr>`).join("")}</table>`;
   }
   if (p === "qa") {
     const ok = r.gold && r.result.answer && r.gold.answers.some(a => r.result.answer.toLowerCase().includes(a.toLowerCase()));
     html = `<div class="big">${r.result.answer ? esc(r.result.answer) : `<span class="badge warn">no answer found</span>`}</div>
       ${r.gold ? `<p>${ok ? `<span class="badge ok">correct</span>` : `<span class="badge bad">expected ${esc(r.gold.answers[0])}</span>`}</p>` : ""}
-      <p class="muted">Support: ${r.result.support.map(s => `<span class="id">${s}</span>`).join(", ") || "none"}
+      <p class="muted">Support: ${r.result.support.map(idLink).join(", ") || "none"}
       ${r.gold ? ` · gold support: ${r.gold.support.join(", ")}` : ""}</p>`;
   }
   if (p === "protocol") {
