@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harness lab (local Ollama)</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #fff; --ink: #1d2433; --muted: #667085; --line: #e4e7ec;
+    --accent: #3559e0; --accent-soft: #eef2ff; --ok: #12805c; --ok-soft: #e7f6ef;
+    --warn: #b54708; --warn-soft: #fff4e5; --bad: #c4320a; --bad-soft: #fdecea;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+  header { display: flex; align-items: center; gap: 16px; padding: 14px 24px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 17px; margin: 0; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  #status { margin-left: auto; font-size: 13px; display: flex; gap: 8px; align-items: center; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); display: inline-block; }
+  .dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); }
+  select, input, textarea, button { font: inherit; }
+  nav { display: flex; gap: 4px; padding: 0 24px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  nav button { border: 0; background: none; padding: 11px 14px; cursor: pointer; color: var(--muted); border-bottom: 2px solid transparent; }
+  nav button.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+  main { display: grid; grid-template-columns: minmax(340px, 1fr) minmax(420px, 1.25fr); gap: 20px; padding: 20px 24px; align-items: start; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+  .panel h2 { font-size: 15px; margin: 0 0 6px; }
+  .explain { color: var(--muted); margin: 0 0 14px; }
+  label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 0 4px; text-transform: uppercase; letter-spacing: .03em; }
+  input, select, textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: #fff; }
+  textarea { min-height: 70px; resize: vertical; }
+  .row { display: flex; gap: 10px; } .row > * { flex: 1; }
+  .run { margin-top: 14px; padding: 9px 18px; border: 0; border-radius: 7px; background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; }
+  .run:disabled { opacity: .5; cursor: default; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  #result { margin-top: 18px; }
+  .result-box { border-top: 1px solid var(--line); padding-top: 14px; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--accent-soft); color: var(--accent); }
+  .badge.ok { background: var(--ok-soft); color: var(--ok); } .badge.bad { background: var(--bad-soft); color: var(--bad); }
+  .badge.warn { background: var(--warn-soft); color: var(--warn); } .badge.grey { background: #f2f4f7; color: var(--muted); }
+  .big { font-size: 20px; font-weight: 700; }
+  pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: 12.5px/1.45 var(--mono); }
+  .digest { white-space: pre-wrap; background: #fafbfc; border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  td, th { text-align: left; padding: 6px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  .id { font-family: var(--mono); font-size: 12px; white-space: nowrap; }
+  .muted { color: var(--muted); }
+  /* trace */
+  #trace-panel { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
+  #trace-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  #trace-head h2 { margin: 0; }
+  #trace-meta { margin-left: auto; font-size: 12px; color: var(--muted); }
+  .ev { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 8px; background: #fff; }
+  .ev-head { display: flex; gap: 8px; align-items: baseline; padding: 8px 10px; cursor: pointer; }
+  .ev-head .t { font-family: var(--mono); font-size: 11px; color: var(--muted); min-width: 42px; }
+  .ev-head .title { font-weight: 600; }
+  .ev-head .preview { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+  .ev-body { display: none; border-top: 1px solid var(--line); padding: 10px; }
+  .ev.open .ev-body { display: block; }
+  .ev.log { border-style: dashed; background: transparent; }
+  .ev.log .ev-head { cursor: default; }
+  .ev.lm { border-left: 3px solid var(--accent); }
+  .ev.search { border-left: 3px solid var(--warn); }
+  .ev.parse, .ev.tool { border-left: 3px solid var(--ok); }
+  .msg { margin-bottom: 10px; }
+  .msg .role { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--muted); margin-bottom: 3px; }
+  .msg pre { background: #fafbfc; border: 1px solid var(--line); border-radius: 6px; padding: 8px; max-height: 260px; overflow: auto; }
+  .msg.reply pre { background: var(--accent-soft); border-color: #c7d2fe; }
+  .spinner { width: 12px; height: 12px; border: 2px solid #c7d2fe; border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; display: inline-block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .empty { color: var(--muted); text-align: center; padding: 40px 10px; }
+  .err { color: var(--bad); white-space: pre-wrap; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } #trace-panel { position: static; max-height: none; } }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Harness lab</h1>
+    <div class="sub">Assignment 1 pipelines running on a local Ollama model. Watch every call the harness makes.</div>
+  </div>
+  <div id="status"><span class="dot" id="dot"></span><span id="status-text">checking Ollama...</span>
+    <select id="model" title="Ollama model" style="width:auto"></select></div>
+</header>
+
+<nav id="tabs">
+  <button data-tab="priority" class="active">1 · Priority</button>
+  <button data-tab="digest">2 · Daily digest</button>
+  <button data-tab="bm25">3 · BM25 search</button>
+  <button data-tab="qa">4 · Email QA</button>
+  <button data-tab="protocol">6 · Tool call (one step)</button>
+</nav>
+
+<main>
+  <section class="panel">
+    <div id="form"></div>
+    <div id="result"></div>
+  </section>
+  <section class="panel" id="trace-panel">
+    <div id="trace-head"><h2>Harness trace</h2><span id="trace-meta"></span></div>
+    <div class="explain" style="margin-bottom:10px">Everything the harness does, in order. Open a model call to see the exact messages sent and the raw reply.</div>
+    <div id="trace"><div class="empty">Run something on the left.</div></div>
+  </section>
+</main>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let EX = {priority: [], digest: [], qa: []};
+let tab = "priority", polling = null;
+
+const FORMS = {
+  priority: () => `
+    <h2>Email priority (Problem 1)</h2>
+    <p class="explain">One model call. The system prompt is the rubric, the user message is the email. Code then parses the label from free text.</p>
+    <label>Example from the gold set</label>
+    <select id="ex">${EX.priority.map(e => `<option value="${e.id}">[gold: ${e.gold}] ${esc(e.subject || "(no subject)").slice(0, 70)}</option>`).join("")}</select>
+    <label>Email id</label><input id="email_id" value="${EX.priority[0]?.id || "em-12167"}">
+    <div class="hint">Any id from the archive works (em-00001 ... em-26278).</div>
+    <button class="run" onclick="run('priority', {email_id: $('#email_id').value})">Classify</button>`,
+  digest: () => `
+    <h2>Daily digest (Problem 2)</h2>
+    <p class="explain">Code classifies every email (one call each), drops "ignore", keeps one email per thread, sorts urgent first, then one last call writes the summary.</p>
+    <label>Day</label>
+    <select id="ex">${EX.digest.map(d => `<option value="${d.date}">${d.date} (test day, ${d.n} emails)</option>`).join("")}</select>
+    <div class="row"><div><label>Or any date</label><input id="date" value="${EX.digest[0]?.date || "2001-06-22"}"></div>
+      <div><label>Emails to use</label><input id="limit" type="number" min="1" value="6"></div></div>
+    <div class="hint">On CPU each call takes ~10 to 40 s; start small. The live test uses all ~30.</div>
+    <div id="gold-digest" class="hint"></div>
+    <button class="run" onclick="run('digest', {date: $('#date').value, limit: $('#limit').value})">Write digest</button>`,
+  bm25: () => `
+    <h2>BM25 search (Problem 3)</h2>
+    <p class="explain">No model at all: the query is tokenized, only the postings of its terms are read, and emails are ranked by the BM25 formula.</p>
+    <label>Query</label><input id="query" value="larchfield audit">
+    <label>k</label><input id="k" type="number" min="1" max="50" value="10">
+    <button class="run" onclick="run('bm25', {query: $('#query').value, k: $('#k').value})">Search</button>`,
+  qa: () => `
+    <h2>Multi-hop email QA (Problem 4)</h2>
+    <p class="explain">Code owns the loop: search, the model reads the emails and answers or asks for another search, at most 3 searches.</p>
+    <label>Example question</label>
+    <select id="ex">${EX.qa.map((q, i) => `<option value="${i}">[${q.hops}-hop] ${esc(q.question)}</option>`).join("")}</select>
+    <label>Question</label><textarea id="question">${esc(EX.qa[0]?.question || "")}</textarea>
+    <div class="row"><div><label>Emails per search</label><input id="k" type="number" min="1" max="10" value="4"></div>
+      <div><label>Body characters</label><input id="body_chars" type="number" min="200" max="4000" step="100" value="800"></div></div>
+    <div class="hint">Smaller than the graded defaults (6 emails, 2,000 characters) so the prompt fits llama's 8k context and runs faster on CPU.</div>
+    <div id="gold-qa" class="hint"></div>
+    <button class="run" onclick="run('qa', {question: $('#question').value, k: $('#k').value, body_chars: $('#body_chars').value})">Answer</button>`,
+  protocol: () => `
+    <h2>Tool-call protocol (Problems 5 and 6), one step</h2>
+    <p class="explain">The harness renders two tools into the system prompt, the model writes a call as text, the parser extracts it, and the registry validates and runs it. The loop that repeats this is Problem 7, not built yet.</p>
+    <label>Request</label>
+    <select id="ex">
+      <option>Find emails about the Marrowstone cutover.</option>
+      <option>Show me the full text of email em-02196.</option>
+      <option>Search for 3 emails that mention Thistledown.</option>
+      <option>What is 2 + 2?</option>
+    </select>
+    <label>Or your own</label><textarea id="request">Find emails about the Marrowstone cutover.</textarea>
+    <button class="run" onclick="run('protocol', {request: $('#request').value})">Send</button>`,
+};
+
+function renderForm() {
+  $("#form").innerHTML = FORMS[tab]();
+  $("#result").innerHTML = "";
+  const ex = $("#ex");
+  if (!ex) return;
+  const sync = () => {
+    if (tab === "priority") $("#email_id").value = ex.value;
+    if (tab === "digest") { $("#date").value = ex.value; const d = EX.digest.find(d => d.date === ex.value);
+      $("#gold-digest").innerHTML = d ? `Gold for this day: urgent items about <b>${esc(d.urgent.join(", "))}</b>; must not mention ${esc(d.ignore.join(", "))}. (Only the emails you include can show up.)` : ""; }
+    if (tab === "qa") { const q = EX.qa[ex.value]; $("#question").value = q.question;
+      $("#gold-qa").innerHTML = `Gold answer: <b>${esc(q.answers.join(" / "))}</b>, supported by ${esc(q.support.join(", "))}`; }
+    if (tab === "protocol") $("#request").value = ex.value;
+  };
+  ex.onchange = sync; sync();
+}
+
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("active", x === b));
+  tab = b.dataset.tab; renderForm();
+});
+
+async function run(pipeline, params) {
+  params.model = $("#model").value;
+  document.querySelectorAll(".run").forEach(b => b.disabled = true);
+  $("#result").innerHTML = `<div class="result-box muted"><span class="spinner"></span> running...</div>`;
+  $("#trace").innerHTML = ""; calls = {}; seen = 0;
+  const r = await fetch("/api/run", {method: "POST", body: JSON.stringify({pipeline, params})}).then(r => r.json());
+  if (r.error) { finish({status: "error", error: r.error}); return; }
+  clearInterval(polling);
+  polling = setInterval(() => poll(r.job), 700);
+}
+
+let calls = {}, seen = 0;
+async function poll(id) {
+  const rec = await fetch(`/api/job?id=${id}&since=${seen}`).then(r => r.json());
+  seen = rec.total_events;
+  rec.events.forEach(addEvent);
+  const n = Object.keys(calls).length;
+  $("#trace-meta").textContent = `${rec.status} · ${n} model call${n === 1 ? "" : "s"}` + (rec.seconds ? ` · ${rec.seconds}s` : "");
+  if (rec.status !== "running") { clearInterval(polling); finish(rec); }
+}
+
+function card(cls, t, title, preview, body, open = false) {
+  const el = document.createElement("div");
+  el.className = `ev ${cls}` + (open ? " open" : "");
+  el.innerHTML = `<div class="ev-head"><span class="t">${t}s</span><span class="title">${title}</span><span class="preview">${preview}</span></div>` +
+    (body ? `<div class="ev-body">${body}</div>` : "");
+  if (body) el.querySelector(".ev-head").onclick = () => el.classList.toggle("open");
+  $("#trace").appendChild(el);
+  el.scrollIntoView({block: "nearest"});
+  return el;
+}
+
+function addEvent(e) {
+  if (e.kind === "log") return card("log", e.t, "", `<span class="muted">${esc(e.text)}</span>`, "");
+  if (e.kind === "lm_start") {
+    const last = e.messages[e.messages.length - 1].content.replace(/\s+/g, " ");
+    const body = e.messages.map(m => `<div class="msg"><div class="role">${m.role}</div><pre>${esc(m.content)}</pre></div>`).join("") +
+      `<div class="msg reply"><div class="role">model reply</div><pre class="reply-text"><span class="spinner"></span></pre></div>`;
+    const n = Object.keys(calls).length + 1;
+    calls[e.call] = card("lm", e.t, `Model call ${n}`, `<span class="state"><span class="spinner"></span></span> ${esc(last.slice(0, 110))}`, body);
+    return;
+  }
+  if (e.kind === "lm_end") {
+    const el = calls[e.call]; if (!el) return;
+    const text = e.error ? e.error : e.reply;
+    el.querySelector(".reply-text").textContent = text || "(empty reply)";
+    el.querySelector(".state").innerHTML = e.error ? `<span class="badge bad">error</span>` :
+      `<span class="badge ${e.cached ? "grey" : ""}">${e.cached ? "cached" : e.seconds + "s"}</span> → ${esc((text || "").replace(/\s+/g, " ").slice(0, 60))}`;
+    return;
+  }
+  if (e.kind === "search") {
+    const rows = e.results.map(r => `<tr><td class="id">${r.id}</td><td>${r.score}</td><td>${esc(r.subject || "(no subject)")}<div class="muted">${esc(r.snippet.slice(0, 120))}</div></td></tr>`).join("");
+    return card("search", e.t, `search("${esc(e.query)}", k=${e.k})`, `${e.results.length} emails: ${e.results.map(r => r.id).join(", ")}`,
+      `<table><tr><th>id</th><th>score</th><th>subject</th></tr>${rows}</table>`);
+  }
+  if (e.kind === "parse") {
+    const call = e.tool_call ? `<span class="badge ok">tool call</span> ${esc(e.tool_call.name)}(${esc(JSON.stringify(e.tool_call.args))})` :
+      e.error ? `<span class="badge bad">parse error</span>` : `<span class="badge grey">no call: final answer</span>`;
+    return card("parse", e.t, "parse_response", call,
+      `<div class="msg"><div class="role">text</div><pre>${esc(e.text || "(empty)")}</pre></div>` +
+      (e.tool_call ? `<div class="msg"><div class="role">tool_call</div><pre>${esc(JSON.stringify(e.tool_call, null, 2))}</pre></div>` : "") +
+      (e.error ? `<div class="msg"><div class="role">error (sent back to the model)</div><pre>${esc(e.error)}</pre></div>` : ""), true);
+  }
+  if (e.kind === "tool_result") {
+    return card("tool", e.t, `registry.execute → ${esc(e.name)}`, `<span class="badge ${e.status === "ok" ? "ok" : "bad"}">${e.status}</span>`,
+      `<pre>${esc(e.content)}</pre>`, true);
+  }
+}
+
+function finish(rec) {
+  document.querySelectorAll(".run").forEach(b => b.disabled = false);
+  if (rec.status === "error") { $("#result").innerHTML = `<div class="result-box err">${esc(rec.error)}</div>`; return; }
+  const r = rec.result, p = rec.pipeline;
+  let html = "";
+  if (p === "priority") {
+    const c = r.result.category, cls = {urgent: "bad", normal: "", ignore: "grey", unknown: "warn"}[c];
+    html = `<div class="big"><span class="badge ${cls}" style="font-size:15px">${c}</span>
+      ${r.gold ? (r.gold === c ? `<span class="badge ok">matches gold</span>` : `<span class="badge bad">gold: ${r.gold}</span>`) : ""}</div>
+      <p>${esc(r.result.reason)}</p>
+      <details><summary class="muted">The email</summary><pre style="margin-top:8px">From: ${esc(r.email.from)}\nTo: ${esc(r.email.to.join(", "))}\nDate: ${esc(r.email.date)}\nSubject: ${esc(r.email.subject)}\n\n${esc(r.email.body.slice(0, 3000))}</pre></details>`;
+  }
+  if (p === "digest") {
+    html = `<div style="margin-bottom:8px"><span class="badge ${r.words <= 300 ? "ok" : "bad"}">${r.words} words (limit 300)</span></div>
+      <div class="digest">${esc(r.digest)}</div>
+      <details style="margin-top:10px"><summary class="muted">The ${r.emails.length} input emails</summary>
+      <table>${r.emails.map(e => `<tr><td class="id">${e.id}</td><td>${esc(e.subject || "(no subject)")}</td></tr>`).join("")}</table></details>`;
+  }
+  if (p === "bm25") {
+    html = `<div class="muted" style="margin-bottom:8px">${r.hits.length} results in ${r.ms} ms</div>
+      <table><tr><th>id</th><th>score</th><th>email</th></tr>${r.hits.map(h => `<tr><td class="id">${h.id}</td><td>${h.score}</td>
+      <td><b>${esc(h.subject || "(no subject)")}</b> <span class="muted">${esc(h.from)} · ${h.date.slice(0, 10)}</span><div class="muted">${esc(h.snippet)}</div></td></tr>`).join("")}</table>`;
+  }
+  if (p === "qa") {
+    const ok = r.gold && r.result.answer && r.gold.answers.some(a => r.result.answer.toLowerCase().includes(a.toLowerCase()));
+    html = `<div class="big">${r.result.answer ? esc(r.result.answer) : `<span class="badge warn">no answer found</span>`}</div>
+      ${r.gold ? `<p>${ok ? `<span class="badge ok">correct</span>` : `<span class="badge bad">expected ${esc(r.gold.answers[0])}</span>`}</p>` : ""}
+      <p class="muted">Support: ${r.result.support.map(s => `<span class="id">${s}</span>`).join(", ") || "none"}
+      ${r.gold ? ` · gold support: ${r.gold.support.join(", ")}` : ""}</p>`;
+  }
+  if (p === "protocol") {
+    const pr = r.parsed;
+    html = pr.tool_call ? `<p><span class="badge ok">the model called a tool</span> <code>${esc(pr.tool_call.name)}(${esc(JSON.stringify(pr.tool_call.args))})</code></p>` :
+      pr.error ? `<p><span class="badge bad">malformed call</span> ${esc(pr.error)}</p>` : `<p><span class="badge grey">no tool call</span> The parser treats this as a final answer.</p>`;
+    if (pr.text) html += `<div class="digest">${esc(pr.text)}</div>`;
+    if (r.tool_result) html += `<label>Tool result (${r.tool_result.status})</label><pre class="digest">${esc(r.tool_result.content)}</pre>`;
+  }
+  $("#result").innerHTML = `<div class="result-box">${html}</div>`;
+}
+
+async function init() {
+  const st = await fetch("/api/status").then(r => r.json()).catch(() => ({ok: false}));
+  $("#dot").className = "dot " + (st.ok ? "ok" : "bad");
+  $("#status-text").textContent = st.ok ? "Ollama ready" : "Ollama not reachable";
+  const models = st.models?.length ? st.models : [st.default_model || "llama3.1"];
+  $("#model").innerHTML = models.map(m => `<option ${m.startsWith(st.default_model) ? "selected" : ""}>${esc(m)}</option>`).join("");
+  EX = await fetch("/api/examples").then(r => r.json());
+  renderForm();
+}
+init();
+</script>
+</body>
+</html>
