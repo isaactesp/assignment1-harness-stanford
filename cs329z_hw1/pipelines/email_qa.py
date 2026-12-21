@@ -91,7 +91,11 @@ def _fallback_support(answer: str, seen: dict[str, Email], last_hits: list[str])
     return last_hits[:1]
 
 
-def answer_question(question: str, search, lm: LMCallable) -> dict:
+def answer_question(
+    question: str, search, lm: LMCallable, *, k: int = K, body_chars: int = BODY_CHARS
+) -> dict:
+    """``k`` emails per search, each body capped at ``body_chars``; a smaller
+    model with a short context can use lower values."""
     seen: dict[str, Email] = {}  # id -> email, in retrieval order
     queries: list[str] = []
     query = question
@@ -99,14 +103,14 @@ def answer_question(question: str, search, lm: LMCallable) -> dict:
 
     for hop in range(1, MAX_HOPS + 1):
         queries.append(query)
-        results = _safe_search(search, query, K)
+        results = _safe_search(search, query, k)
         last_hits = [e["id"] for e in results if isinstance(e, dict) and e.get("id")]
         for email in results:
             if isinstance(email, dict) and email.get("id"):
                 seen.setdefault(email["id"], email)
 
         listing = "\n\n".join(
-            f"=== {email_id} ===\n{format_email(email, BODY_CHARS)}" for email_id, email in seen.items()
+            f"=== {email_id} ===\n{format_email(email, body_chars)}" for email_id, email in seen.items()
         ) or "(no emails found)"
         prompt = (
             f"Question: {question}\n\n"
