@@ -32,6 +32,7 @@ from cs329z_hw1.agent.protocol import parse_response, render_tools
 from cs329z_hw1.agent.registry import ToolRegistry
 from cs329z_hw1.llm import OutputTruncated
 from cs329z_hw1.tokens import count_message_tokens, count_tokens
+from cs329z_hw1.tools.toolset import session_tools
 from cs329z_hw1.types import AgentConfig, AgentResult, LMCallable, ToolCall, ToolResult, ToolSpec
 
 # Consecutive malformed replies that end a send.
@@ -185,7 +186,6 @@ class AgentSession:
 
 
 def create_session(lm: LMCallable, tools: Optional[list[ToolSpec]], config: AgentConfig) -> Any:
-    if tools is None:
-        # The Cardinal toolset is built in Problems 8 to 10.
-        raise NotImplementedError("the Cardinal toolset (tools=None) is not implemented yet")
-    return AgentSession(lm, list(tools), config)
+    """``tools=None`` gives the full Cardinal toolset (see tools/toolset.py)."""
+    aux_lm = config.aux_lm if config.aux_lm is not None else lm
+    return AgentSession(lm, session_tools(tools, config, aux_lm), config)
