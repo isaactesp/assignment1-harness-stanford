@@ -162,10 +162,17 @@ def _excerpt(body: str, terms: set[str]) -> str:
     text = " ".join(body.split())
     hits = [(m.start(), m.group()) for m in _WORD.finditer(text.lower()) if m.group() in terms]
     start, most = 0, 0
-    for anchor, _ in hits:
+    for i, (anchor, _) in enumerate(hits):
         lo = max(0, anchor - SNIPPET_LEAD)
-        distinct = len({word for at, word in hits if lo <= at < lo + SNIPPET_CHARS})
-        if distinct > most:
-            start, most = lo, distinct
+        inside: set[str] = set()
+        for j in range(i, len(hits)):  # stops at the end of the window
+            at, word = hits[j]
+            if at + len(word) > lo + SNIPPET_CHARS:
+                break
+            inside.add(word)
+        if len(inside) > most:
+            start, most = lo, len(inside)
+        if most == len(terms):
+            break
     end = start + SNIPPET_CHARS
     return ("..." if start else "") + text[start:end].strip() + ("..." if end < len(text) else "")
