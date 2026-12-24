@@ -26,6 +26,7 @@ arguments; three malformed replies in a row end the send.
 from __future__ import annotations
 
 import copy
+import re
 from typing import Any, Optional
 
 from cs329z_hw1.agent.protocol import parse_response, render_tools
@@ -57,6 +58,8 @@ class AgentSession:
         self.aux_lm = config.aux_lm if config.aux_lm is not None else lm
         self.config = config
         self.mode = config.mode
+        # Compiled here, so a broken rule fails at startup and not on a command.
+        self._deny_rules = tuple(re.compile(rule) for rule in config.deny_rules)
         self.registry = ToolRegistry(tools)
         self.system_prompt = SYSTEM_INTRO + "\n\n" + render_tools(self.registry.schemas())
         self.transcript: list[dict] = []
@@ -143,6 +146,8 @@ class AgentSession:
         self.transcript.append({"type": "tool_call", "name": call.name, "args": copy.deepcopy(call.args)})
         result = self.registry.validate(call.name, call.args)
         if result is None:
+            result = self._refuse(call)
+        if result is None:
             result = self.registry.execute(call.name, call.args)
         content = result.content if result.content.strip() else "(the tool returned no output)"
         self.transcript.append(
@@ -152,6 +157,30 @@ class AgentSession:
             {"role": "user", "content": f"[Result of tool {call.name}, status {result.status}]\n{content}"}
         )
         return ToolResult(result.status, content)
+
+    def _refuse(self, call: ToolCall) -> Optional[ToolResult]:
+        """The "denied" result of a terminal command that must not run, or
+        None if it may. The deny rules hold in both modes."""
+        if call.name != "run_terminal":
+            return None
+        cmd = str(call.args.get("cmd", ""))
+        for rule in self._deny_rules:
+            if rule.search(cmd):
+                return ToolResult(
+                    "denied",
+                    f"Command not executed: it matches the deny rule {rule.pattern!r}. Do not "
+                    "try to get around the rule. Go on without this command, or tell the "
+                    "user that it is not allowed.",
+                )
+        if self.mode == "confirm":
+            # Asking for approval belongs to Problem interactive. Until it
+            # exists, a command that nobody approved does not run.
+            return ToolResult(
+                "denied",
+                "Command not executed: in confirm mode it needs the user's approval, and "
+                "asking for approval is not available yet. Go on without the terminal.",
+            )
+        return None
 
     # ----------------------------------------------------- bookkeeping ---
 

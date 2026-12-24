@@ -8,9 +8,8 @@ when there is a memory directory.
 Building the tools only creates closures. Nothing is read from disk until a
 tool is called.
 
-run_terminal (Problem terminal) and remember / recall (Problem memory) are
-offered but not implemented: calling them gives a tool_error. In particular
-no command can run before approval and the deny rules exist.
+remember and recall (Problem memory) are offered but not implemented: calling
+them gives a tool_error.
 """
 
 from __future__ import annotations
@@ -18,15 +17,8 @@ from __future__ import annotations
 from typing import Any, Callable, Optional
 
 from cs329z_hw1.cardinal import CARDINAL_TOOLS, cardinal_spec
-from cs329z_hw1.tools import docs, emails
+from cs329z_hw1.tools import docs, emails, terminal
 from cs329z_hw1.types import AgentConfig, LMCallable, ToolSpec
-
-RUN_TERMINAL_DESCRIPTION = (
-    "Run one shell command in the workspace, which holds emails.jsonl (the email "
-    "archive, one JSON object per line) and docs/ (the company documents). Use it to "
-    "count, filter or compute over many emails, or to work with files. Keep the output "
-    "short."
-)
 
 REMEMBER_DESCRIPTION = (
     "Store one fact for future conversations: something lasting about the user or their "
@@ -59,7 +51,7 @@ def cardinal_tools(config: AgentConfig, aux_lm: LMCallable) -> list[ToolSpec]:
         ),
         "search_docs": (docs.SEARCH_DOCS_DESCRIPTION, docs.search_docs_tool),
         "read_doc": (docs.READ_DOC_DESCRIPTION, docs.read_doc_tool),
-        "run_terminal": (RUN_TERMINAL_DESCRIPTION, _not_implemented("run_terminal")),
+        "run_terminal": (terminal.RUN_TERMINAL_DESCRIPTION, terminal.run_terminal_tool(config)),
         "remember": (REMEMBER_DESCRIPTION, _not_implemented("remember")),
         "recall": (RECALL_DESCRIPTION, _not_implemented("recall")),
         "ask_user": (ASK_USER_DESCRIPTION, _ask_user(config.user)),
