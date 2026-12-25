@@ -13,7 +13,9 @@ Two records are kept side by side:
 * ``_messages``: the conversation as the model sees it (without the system
   prompt). Tool results and error messages go back to the model as user
   messages, because the model only knows the roles system, user and
-  assistant. Each one holds the exact ``content`` of its transcript event.
+  assistant. Each tool result or error message holds the exact ``content``
+  of its transcript event. When the list outgrows ``config.context_budget``,
+  its oldest messages are replaced by ``_summary`` (see compaction.py).
 
 Before each model call the loop checks, in order: the turn budget
 (``config.max_turns`` model calls per send), then the token budget (the sum
@@ -29,6 +31,7 @@ import copy
 import re
 from typing import Any, Optional
 
+from cs329z_hw1.agent.compaction import ERROR_HEADER, Compactor, result_header
 from cs329z_hw1.agent.protocol import parse_response, render_tools
 from cs329z_hw1.agent.registry import ToolRegistry
 from cs329z_hw1.llm import OutputTruncated
@@ -64,6 +67,9 @@ class AgentSession:
         self.system_prompt = SYSTEM_INTRO + "\n\n" + render_tools(self.registry.schemas())
         self.transcript: list[dict] = []
         self._messages: list[dict] = []
+        self._summary = ""  # of the messages that were compacted away
+        self._request: dict = {}  # the user message being worked on
+        self._compactor = Compactor(self.aux_lm, config.context_budget, self.system_prompt)
 
     # ---------------------------------------------------------- public ---
 
@@ -73,7 +79,7 @@ class AgentSession:
         self.mode = mode
 
     def send(self, user_message: str) -> AgentResult:
-        self._add_user(user_message)
+        self._request = self._add_user(user_message)
         turns = 0
         spent = 0
         malformed = 0
@@ -150,12 +156,12 @@ class AgentSession:
         if result is None:
             result = self.registry.execute(call.name, call.args)
         content = result.content if result.content.strip() else "(the tool returned no output)"
+        header = result_header(call.name, result.status)
+        content = self._compactor.fit_result(content, header)
         self.transcript.append(
             {"type": "tool_result", "name": call.name, "status": result.status, "content": content}
         )
-        self._messages.append(
-            {"role": "user", "content": f"[Result of tool {call.name}, status {result.status}]\n{content}"}
-        )
+        self._messages.append({"role": "user", "content": header + content})
         return ToolResult(result.status, content)
 
     def _refuse(self, call: ToolCall) -> Optional[ToolResult]:
@@ -185,13 +191,24 @@ class AgentSession:
     # ----------------------------------------------------- bookkeeping ---
 
     def _context(self) -> list[dict]:
-        """The messages for the next model call: the system prompt, then the
-        whole conversation so far."""
-        return [{"role": "system", "content": self.system_prompt}] + [dict(m) for m in self._messages]
+        """The messages for the next model call: the system prompt, the summary
+        of what was compacted away, then the rest of the conversation. Compacts
+        first if they would not fit in the context budget."""
+        if not self._compactor.fits(self._messages, self._summary):
+            old, self._messages = self._compactor.split(self._messages, self._request)
+            self._summary = self._compactor.summarize(self._summary, old)
+            self.transcript.append({"type": "compaction", "messages": len(old), "content": self._summary})
+        head = [{"role": "system", "content": self.system_prompt}]
+        if self._summary:
+            head.append(self._compactor.summary_message(self._summary))
+        return head + [dict(m) for m in self._messages]
 
-    def _add_user(self, content: str) -> None:
+    def _add_user(self, content: str) -> dict:
+        """Record a user message and return it as the model will see it."""
         self.transcript.append({"type": "user", "content": content})
-        self._messages.append({"role": "user", "content": content})
+        message = {"role": "user", "content": self._compactor.fit_user(content)}
+        self._messages.append(message)
+        return message
 
     def _add_assistant(self, reply: str) -> None:
         self.transcript.append({"type": "assistant", "content": reply})
@@ -199,8 +216,9 @@ class AgentSession:
             self._messages.append({"role": "assistant", "content": reply})
 
     def _add_error(self, message: str) -> None:
+        message = self._compactor.fit_result(message, ERROR_HEADER)
         self.transcript.append({"type": "error", "content": message})
-        self._messages.append({"role": "user", "content": f"[Error]\n{message}"})
+        self._messages.append({"role": "user", "content": ERROR_HEADER + message})
 
     def _malformed_stop(self) -> AgentResult:
         return self._result(

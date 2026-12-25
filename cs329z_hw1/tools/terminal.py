@@ -32,6 +32,7 @@ RUN_TERMINAL_DESCRIPTION = (
 CONTEXT_SHARE = 8
 MAX_RESULT_TOKENS = 2_000
 MIN_RESULT_TOKENS = 100
+CUT_HINT = "To see them, run a command that prints less, for example with grep, head or sed -n"
 # A cut moves to a line break if there is one within this many characters.
 SNAP_CHARS = 200
 
@@ -75,9 +76,9 @@ def format_result(result: sandbox.TerminalResult, max_chars: int) -> str:
     return "\n".join(parts)
 
 
-def clip(text: str, max_chars: int) -> str:
+def clip(text: str, max_chars: int, hint: str = CUT_HINT) -> str:
     """``text``, or its first two thirds and last third of ``max_chars``
-    characters with a note in between that says how much is missing."""
+    characters with a note in between: how much is missing, and ``hint``."""
     if len(text) <= max_chars:
         return text
     head = max_chars * 2 // 3
@@ -89,7 +90,6 @@ def clip(text: str, max_chars: int) -> str:
     tail = newline + 1 if newline >= 0 else tail
     return (
         f"{text[:head]}\n"
-        f"[... {tail - head} of {len(text)} characters not shown. To see them, run a command "
-        f"that prints less, for example with grep, head or sed -n ...]\n"
+        f"[... {tail - head} of {len(text)} characters not shown. {hint} ...]\n"
         f"{text[tail:]}"
     )
