@@ -7,9 +7,6 @@ when there is a memory directory.
 
 Building the tools only creates closures. Nothing is read from disk until a
 tool is called.
-
-remember and recall (Problem memory) are offered but not implemented: calling
-them gives a tool_error.
 """
 
 from __future__ import annotations
@@ -17,18 +14,8 @@ from __future__ import annotations
 from typing import Any, Callable, Optional
 
 from cs329z_hw1.cardinal import CARDINAL_TOOLS, cardinal_spec
-from cs329z_hw1.tools import docs, emails, terminal
+from cs329z_hw1.tools import docs, emails, memory, terminal
 from cs329z_hw1.types import AgentConfig, LMCallable, ToolSpec
-
-REMEMBER_DESCRIPTION = (
-    "Store one fact for future conversations: something lasting about the user or their "
-    "preferences. Write a complete sentence that makes sense on its own."
-)
-
-RECALL_DESCRIPTION = (
-    "Search the facts stored in earlier conversations. Use it when a request depends on "
-    "who the user is, their preferences, or something they said before."
-)
 
 ASK_USER_DESCRIPTION = (
     "Ask the user one short question and get their answer. Use it only when the request "
@@ -38,6 +25,7 @@ ASK_USER_DESCRIPTION = (
 
 def cardinal_tools(config: AgentConfig, aux_lm: LMCallable) -> list[ToolSpec]:
     """The ten Cardinal tools, in the order of ``CARDINAL_TOOLS``."""
+    remember, recall = memory.memory_tools(config.memory_dir)
     implementations: dict[str, tuple[str, Callable[..., Any]]] = {
         "search_emails": (emails.SEARCH_EMAILS_DESCRIPTION, emails.search_emails_tool),
         "read_email": (emails.READ_EMAIL_DESCRIPTION, emails.read_email_tool),
@@ -52,8 +40,8 @@ def cardinal_tools(config: AgentConfig, aux_lm: LMCallable) -> list[ToolSpec]:
         "search_docs": (docs.SEARCH_DOCS_DESCRIPTION, docs.search_docs_tool),
         "read_doc": (docs.READ_DOC_DESCRIPTION, docs.read_doc_tool),
         "run_terminal": (terminal.RUN_TERMINAL_DESCRIPTION, terminal.run_terminal_tool(config)),
-        "remember": (REMEMBER_DESCRIPTION, _not_implemented("remember")),
-        "recall": (RECALL_DESCRIPTION, _not_implemented("recall")),
+        "remember": (memory.REMEMBER_DESCRIPTION, remember),
+        "recall": (memory.RECALL_DESCRIPTION, recall),
         "ask_user": (ASK_USER_DESCRIPTION, _ask_user(config.user)),
     }
     return [cardinal_spec(name, *implementations[name]) for name in CARDINAL_TOOLS]
@@ -85,10 +73,3 @@ def _ask_user(user: Any) -> Callable[..., str]:
         return user.ask(question)
 
     return ask_user
-
-
-def _not_implemented(name: str) -> Callable[..., str]:
-    def tool(**_args: Any) -> str:
-        raise NotImplementedError(f"{name} is not available yet. Do not call it again; use another tool.")
-
-    return tool

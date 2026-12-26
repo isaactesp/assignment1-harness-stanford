@@ -36,6 +36,7 @@ from cs329z_hw1.agent.protocol import parse_response, render_tools
 from cs329z_hw1.agent.registry import ToolRegistry
 from cs329z_hw1.llm import OutputTruncated
 from cs329z_hw1.tokens import count_message_tokens, count_tokens
+from cs329z_hw1.tools.memory import MEMORY_INTRO
 from cs329z_hw1.tools.toolset import session_tools
 from cs329z_hw1.types import AgentConfig, AgentResult, LMCallable, ToolCall, ToolResult, ToolSpec
 
@@ -64,7 +65,8 @@ class AgentSession:
         # Compiled here, so a broken rule fails at startup and not on a command.
         self._deny_rules = tuple(re.compile(rule) for rule in config.deny_rules)
         self.registry = ToolRegistry(tools)
-        self.system_prompt = SYSTEM_INTRO + "\n\n" + render_tools(self.registry.schemas())
+        intro = [SYSTEM_INTRO] + ([MEMORY_INTRO] if config.memory_dir is not None else [])
+        self.system_prompt = "\n\n".join(intro + [render_tools(self.registry.schemas())])
         self.transcript: list[dict] = []
         self._messages: list[dict] = []
         self._summary = ""  # of the messages that were compacted away
