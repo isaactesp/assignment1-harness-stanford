@@ -4,11 +4,13 @@ Every model call must satisfy ``count_message_tokens(messages) <=
 context_budget``. What the system prompt leaves free (the "room") is shared
 out so that the parts that must be in the next call always fit together:
 
-* the current user message: at most 1/2 of the room;
+* the current user message: at most 2/5 of the room;
 * the newest tool result or error message: at most 1/4;
-* the summary of everything older: at most 1/5.
+* the summary of everything older: at most 1/5;
+* the newest steering message (sent while the agent works): what the other
+  three leave, so at least 3/20.
 
-The first two limits are applied when a message is recorded, so a tool
+All but the summary's limit are applied when a message is recorded, so a tool
 result is cut before it enters both the transcript and the context. When the
 conversation no longer fits, the oldest messages are folded into the summary
 by ``aux_lm`` and the newest ones stay word for word. Only the model's
@@ -69,14 +71,22 @@ class Compactor:
         system = count_tokens(system_prompt) + MESSAGE_OVERHEAD
         self.room = max(context_budget - system, MIN_ROOM_TOKENS)
         # Sizes of whole messages, overhead included.
-        self.user_tokens = self.room // 2
+        self.user_tokens = self.room * 2 // 5
         self.result_tokens = self.room // 4
         self.summary_tokens = min(self.room // 5, MAX_SUMMARY_TOKENS)
 
     # ------------------------------------------- limits when recording ---
 
     def fit_user(self, content: str) -> str:
-        return fit(content, self.user_tokens - MESSAGE_OVERHEAD, "The user's message was too long to show in full")
+        return self._fit_user(content, self.user_tokens)
+
+    def fit_steering(self, content: str, request: dict) -> str:
+        """A message the user sent while the agent was working on ``request``."""
+        free = self.room - self.summary_tokens - self.result_tokens - count_message_tokens([request])
+        return self._fit_user(content, min(free, self.user_tokens))
+
+    def _fit_user(self, content: str, max_tokens: int) -> str:
+        return fit(content, max_tokens - MESSAGE_OVERHEAD, "The user's message was too long to show in full")
 
     def fit_result(self, content: str, header: str) -> str:
         """A tool result or error message that will be shown after ``header``."""
@@ -92,24 +102,26 @@ class Compactor:
         shown = ([self.summary_message(summary)] if summary else []) + messages
         return count_message_tokens(shown) <= self.room
 
-    def split(self, messages: list[dict], request: dict) -> tuple[list[dict], list[dict]]:
-        """``(old, kept)``. ``kept`` is ``request`` (the current user message)
-        and the newest messages. They take less than what is free, so that
-        the next few calls need no compaction."""
+    def split(self, messages: list[dict], pinned: list[dict]) -> tuple[list[dict], list[dict]]:
+        """``(old, kept)``. ``kept`` is ``pinned`` (the current user message
+        and the newest steering message) and the newest messages. They take
+        less than what is free, so that the next few calls need no
+        compaction."""
+        pins = {id(m) for m in pinned}  # these very dicts, not equal ones
         limit = min(
             self.room * 2 // 5,
-            self.room - self.summary_tokens - count_message_tokens([request]),
+            self.room - self.summary_tokens - count_message_tokens(pinned),
         )
         start, used = len(messages), 0
         while start > 0:
             message = messages[start - 1]
-            if message is not request:
+            if id(message) not in pins:
                 used += count_message_tokens([message])
                 if used > limit:
                     break
             start -= 1
-        old = [m for m in messages[:start] if m is not request]
-        kept = [m for i, m in enumerate(messages) if i >= start or m is request]
+        old = [m for m in messages[:start] if id(m) not in pins]
+        kept = [m for i, m in enumerate(messages) if i >= start or id(m) in pins]
         return old, kept
 
     def summarize(self, summary: str, old: list[dict]) -> str:
