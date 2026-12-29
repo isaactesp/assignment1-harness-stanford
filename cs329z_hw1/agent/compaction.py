@@ -88,9 +88,10 @@ class Compactor:
     def _fit_user(self, content: str, max_tokens: int) -> str:
         return fit(content, max_tokens - MESSAGE_OVERHEAD, "The user's message was too long to show in full")
 
-    def fit_result(self, content: str, header: str) -> str:
-        """A tool result or error message that will be shown after ``header``."""
-        limit = self.result_tokens - MESSAGE_OVERHEAD - count_tokens(header)
+    def fit_result(self, content: str, header: str, footer: str = "") -> str:
+        """A tool result or error message that will be shown between
+        ``header`` and ``footer``."""
+        limit = self.result_tokens - MESSAGE_OVERHEAD - count_tokens(header + footer)
         return fit(content, limit, "Ask for a smaller part if you need it")
 
     # ------------------------------------------------------- compaction ---
