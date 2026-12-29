@@ -18,8 +18,10 @@ from cs329z_hw1.tools import docs, emails, memory, terminal
 from cs329z_hw1.types import AgentConfig, LMCallable, ToolSpec
 
 ASK_USER_DESCRIPTION = (
-    "Ask the user one short question and get their answer. Use it only when the request "
-    "is ambiguous or lacks something you cannot find with the other tools."
+    "Ask the user one short question and get their answer. Use it when the answer depends "
+    "on a detail that only the user knows (which place, product or document they mean) and "
+    "that neither the conversation nor the memory gives: ask before you pick one. Do not "
+    "ask for what the other tools can find."
 )
 
 

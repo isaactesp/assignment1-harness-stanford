@@ -60,15 +60,21 @@ SYSTEM_INTRO = (
     "company documents and a terminal workspace. Work step by step: call a tool when "
     "you need information or need to act, read its result, then decide the next step. "
     "When you have what the user asked for, reply with a short, direct answer in plain "
-    "text and no tool call."
+    "text and no tool call. Answer every part of the question, with the exact figures, "
+    "names and dates. State only facts that a tool result or the user gave you: look a "
+    "fact up even if you think you know it, and say so if you did not find it. Never say "
+    "that something was done unless a tool result shows it. If a request can mean "
+    "several things with different answers, do not pick one silently: find out which one "
+    "is meant, or give the answer for each case and say which is which."
 )
 
 # Added to the system prompt when the session has a user.
 USER_INTRO = (
     "The user may send another message while you work. It corrects or adds to the "
     "request: where the two differ, follow the newer message. The user may also refuse "
-    "a tool call. Then respect the refusal and its reason, and do not look for another "
-    "way to do what the user refused."
+    "a tool call. Then respect the refusal and its reason. If they object only to the "
+    "method (for example, no scripts), reach the same goal with a method they accept. If "
+    "they object to the action itself, do not look for another way to do it."
 )
 
 

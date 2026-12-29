@@ -10,6 +10,11 @@ read_doc returns a bounded window of whole lines. Windows are small on
 purpose: a doc question may use at most 6,000 tokens of search and read
 results, so one window is about 800 tokens and several fit.
 
+Company rules change by announcement: a later memo replaces a section of a
+policy, and the policy's own text does not say so. The index finds those
+sentences ("This replaces Section 3 of the ... Policy") when it is built, and
+both tools show each document's date and the later documents that change it.
+
 The index is read-only after it is built, so the tools share one instance,
 built the first time a tool needs it (``shared_index``).
 """
@@ -40,6 +45,10 @@ WINDOW_CHARS = 3200
 MAX_K = 10
 
 _TOKEN = re.compile(r"[a-z0-9]+")
+# A document's date is in its first lines; "Effective" counts before the others.
+HEADER_LINES = 12
+_DATE = re.compile(r"(effective|posted|date|updated|last updated|as of):\s*(\d{4}-\d{2}-\d{2})\b", re.I)
+_REPLACES = re.compile(r"\breplace[sd]?\b", re.I)
 
 
 @dataclass(frozen=True)
@@ -47,6 +56,15 @@ class Passage:
     doc_id: str
     start_line: int  # 1-based line of the first line of ``text``
     text: str  # the passage's lines joined by newlines
+
+
+@dataclass(frozen=True)
+class Change:
+    """A later document that says it replaces (part of) another one."""
+
+    doc_id: str
+    date: str
+    line: int  # 1-based line of the sentence that says so
 
 
 class DocIndex:
@@ -62,6 +80,28 @@ class DocIndex:
             self.lines[doc_id] = doc["text"].splitlines()
             self.passages.extend(_split(doc_id, self.lines[doc_id]))
         self.bm25 = BM25Index([p.text for p in self.passages])
+        self.dates = {doc_id: _date(lines) for doc_id, lines in self.lines.items()}
+        self.changes = self._find_changes()
+
+    def _find_changes(self) -> dict[str, list[Change]]:
+        """For each document, the later ones with a line that says "replace"
+        and names its title, oldest first."""
+        names = {doc_id: _plain_title(title) for doc_id, title in self.titles.items()}
+        changes: dict[str, list[Change]] = {doc_id: [] for doc_id in self.lines}
+        for newer, lines in self.lines.items():
+            found: set[str] = set()
+            for number, line in enumerate(lines, 1):
+                if not _REPLACES.search(line):
+                    continue
+                for older, name in names.items():
+                    # Without two dates it is not known which one is newer.
+                    is_later = "" < self.dates[older] < self.dates[newer]
+                    if is_later and older not in found and name and name in line.lower():
+                        found.add(older)
+                        changes[older].append(Change(newer, self.dates[newer], number))
+        for later in changes.values():
+            later.sort(key=lambda change: (change.date, change.doc_id))
+        return changes
 
     # ---------------------------------------------------------- search ---
 
@@ -193,6 +233,19 @@ def _split(doc_id: str, lines: list[str]) -> list[Passage]:
     ]
 
 
+def _date(lines: list[str]) -> str:
+    """The date in the header as YYYY-MM-DD, or "" if there is none."""
+    found = [m.groups() for m in map(_DATE.match, lines[:HEADER_LINES]) if m]
+    effective = [date for label, date in found if label.lower() == "effective"]
+    return (effective or [date for _, date in found] or [""])[0]
+
+
+def _plain_title(title: str) -> str:
+    """The title as other documents write it: "Travel and Expense Policy
+    (2026)" is cited without the year, and the handbook without the company."""
+    return re.sub(r"\s*\([^)]*\)$", "", title).lower().removeprefix("cardinal energy ").strip()
+
+
 def _n_tokens(lines: list[str], group: list[int]) -> int:
     return sum(len(tokenize(lines[i])) for i in group)
 
@@ -226,7 +279,10 @@ SEARCH_DOCS_DESCRIPTION = (
     "announcements, project briefs) by keywords. Returns up to k documents (default 5), "
     "each with its doc_id, title, the line where the matching passage starts and a short "
     "excerpt. Use specific words that would appear in the document. To see more than "
-    "the excerpt, call read_doc with the doc_id and that line."
+    "the excerpt, call read_doc with the doc_id and that line. Each result shows the "
+    "document's date and the later documents that change it. Rules get replaced: answer "
+    "with the one in force on the date the user asks about, and read the later document "
+    "before you give a figure from an older one."
 )
 
 READ_DOC_DESCRIPTION = (
@@ -240,7 +296,8 @@ READ_DOC_DESCRIPTION = (
 def search_docs_tool(query: str, k: int = 5) -> str:
     """The search_docs tool: results as compact text for the model."""
     k = max(1, min(int(k), MAX_K))
-    results = shared_index().search(query, k)
+    index = shared_index()
+    results = index.search(query, k)
     if not results:
         return (
             f"No document matches {query!r}. Try other or fewer keywords "
@@ -248,7 +305,11 @@ def search_docs_tool(query: str, k: int = 5) -> str:
         )
     out = [f"{len(results)} result(s) for {query!r}:"]
     for n, r in enumerate(results, 1):
-        out.append(f"{n}. doc_id={r['doc_id']} ({r['title']}), line {r['line']}: {r['snippet']}")
+        out.append(
+            f"{n}. doc_id={r['doc_id']} ({_label(index, r['doc_id'])}), line {r['line']}: {r['snippet']}"
+        )
+        if index.changes[r["doc_id"]]:
+            out.append(f"   {_changes_note(index, r['doc_id'])}")
     out.append("Use read_doc(doc_id, start_line) to read a passage in full.")
     return "\n".join(out)
 
@@ -261,10 +322,22 @@ def read_doc_tool(doc_id: str, start_line: int = 1) -> str:
     numbered = "\n".join(
         f"{first + i}: {line}" for i, line in enumerate(window["text"].split("\n"))
     )
-    header = f"{doc_id} ({index.titles[doc_id]}), lines {first}-{last} of {total}:"
+    header = f"{doc_id} ({_label(index, doc_id)}), lines {first}-{last} of {total}:"
+    if index.changes[doc_id]:
+        header = f"{_changes_note(index, doc_id)}\n{header}"
     footer = (
         "(end of document)"
         if last >= total
         else f"(more: call read_doc with start_line={last + 1})"
     )
     return f"{header}\n{numbered}\n{footer}"
+
+
+def _label(index: DocIndex, doc_id: str) -> str:
+    date = index.dates[doc_id]
+    return index.titles[doc_id] + (f", dated {date}" if date else "")
+
+
+def _changes_note(index: DocIndex, doc_id: str) -> str:
+    later = "; ".join(f"{c.doc_id} (dated {c.date}, line {c.line})" for c in index.changes[doc_id])
+    return f"Later documents replace all or part of {doc_id}: {later}."

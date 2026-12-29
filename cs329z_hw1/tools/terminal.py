@@ -22,10 +22,15 @@ RUN_TERMINAL_DESCRIPTION = (
     "Run one shell command in the workspace, which holds emails.jsonl (the email "
     "archive, one JSON object per line with the keys id, thread_id, reply_to, from, to, "
     "date, subject, body) and docs/ (the company documents). Use it to count, filter or "
-    "compute over many emails, or to work with files. Only common text tools (grep, jq, "
-    "awk, sort, uniq, wc, head, ...) and python3 -c '...' are allowed; $(...), backticks "
-    "and here-documents are not. Long output is cut in the middle, so print only what "
-    "you need."
+    "compute over many emails, or to work with files. A line of emails.jsonl looks like "
+    '{"id": "em-00001", ..., "from": "a@b.com", "to": [...], "date": "2001-06-01T00:03:01Z", '
+    '"subject": "...", "body": "..."}, with one space after each colon, so grep can match a '
+    "field: grep -c '\"date\": \"2001-06-01' emails.jsonl. Only common text tools (grep, sed, "
+    "awk, sort, uniq, wc, head, ...; jq may not be installed) and python3 -c '...' are "
+    "allowed; $(...), backticks and here-documents are not. Prefer the simplest command "
+    "that does the job. Long output is cut in the middle, so print only what you need, and "
+    "let a command count (grep -c, wc -l) or pick a line (sed -n '7p'): never count or "
+    "look up lines in the printed output yourself."
 )
 
 # One result may take this share of the context budget, up to MAX_RESULT_TOKENS.
