@@ -1,0 +1,68 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      run_live:
+        description: "Run the live tests too (they call the model and cost money)"
+        type: boolean
+        default: false
+      eval_slice:
+        description: "CS329Z_EVAL_SLICE: only the first N items of each live test (empty = all)"
+        type: string
+        default: "5"
+
+jobs:
+  deterministic:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Unpack the email archive
+        run: uv run python data/download.py
+
+      - name: Deterministic tests (no model calls)
+        run: uv run pytest -q
+
+  live:
+    # Only when launched by hand from the Actions tab with run_live checked.
+    if: github.event_name == 'workflow_dispatch' && inputs.run_live
+    needs: deterministic
+    runs-on: ubuntu-latest
+    env:
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      CS329Z_BUDGET_USD: "2"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Unpack the email archive
+        run: uv run python data/download.py
+
+      # Reuse earlier model replies: identical calls are served from .lm_cache for free.
+      - uses: actions/cache@v4
+        with:
+          path: .lm_cache
+          key: lm-cache-${{ github.run_id }}
+          restore-keys: lm-cache-
+
+      - name: Live tests
+        env:
+          SLICE: ${{ inputs.eval_slice }}
+        run: |
+          if [ -n "$SLICE" ]; then export CS329Z_EVAL_SLICE="$SLICE"; fi
+          uv run pytest -m live -s
+
+      - name: Spending
+        if: always()
+        run: uv run python -m cs329z_hw1.llm
